@@ -56,7 +56,7 @@ func parseNvidiaSMI(info GPUInfo, output string, err error) GPUInfo {
 		if info.Problem == "" {
 			info.Problem = err.Error()
 		}
-		info.Summary = "NVIDIA GPU unusable: " + info.Problem
+		info.Summary = "NVIDIA GPU size unknown: " + info.Problem
 		return info
 	}
 
@@ -70,7 +70,7 @@ func parseNvidiaSMI(info GPUInfo, output string, err error) GPUInfo {
 
 	if maxVRAMMB == 0 {
 		info.Problem = "nvidia-smi reported no GPU memory"
-		info.Summary = "NVIDIA GPU unusable: " + info.Problem
+		info.Summary = "NVIDIA GPU size unknown: " + info.Problem
 		return info
 	}
 
@@ -80,12 +80,13 @@ func parseNvidiaSMI(info GPUInfo, output string, err error) GPUInfo {
 	return info
 }
 
-// Warning explains that models are sized for the CPU because the NVIDIA driver is not working, or is empty.
+// Warning explains that models are sized for the CPU because nvidia-smi is not working, or is empty. Ollama
+// may still reach the GPU: seen with CUDA after a driver update without a reboot.
 func (g GPUInfo) Warning() string {
 	if g.Problem == "" {
 		return ""
 	}
-	return fmt.Sprintf("nvidia-smi is installed but not working (%s), so Odin sizes models for the CPU and Ollama may run on it too. If this machine has an NVIDIA GPU, fix the driver first; after a driver update, a reboot usually does it.", g.Problem)
+	return fmt.Sprintf("nvidia-smi is installed but not working (%s), so Odin cannot see the GPU and sizes models for the CPU. If this machine has an NVIDIA GPU, fix nvidia-smi first; after a driver update, a reboot usually does it.", g.Problem)
 }
 
 func (g GPUInfo) CommandStatus() plugins.Status {

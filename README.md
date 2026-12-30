@@ -135,7 +135,7 @@ Odin does not edit your shell startup files, your `.gitignore`, your global Open
 
 Put your own project-level OpenCode settings (permissions, extra instructions) in `opencode.json` at the repository root: OpenCode applies it after Odin's generated config. If it sets `model`, it overrides Odin's model, and `odin opencode status` warns about it.
 
-**If `odin doctor` says your NVIDIA GPU is unusable,** `nvidia-smi` is failing, often because a driver update needs a reboot. Fix that before `odin setup`: until then Odin can only size models for the CPU, so `odin setup --yes` stops instead of downloading the wrong one.
+**If `odin doctor` says your NVIDIA GPU size is unknown,** `nvidia-smi` is failing, often because a driver update needs a reboot. Fix that before `odin setup`: until then Odin can only size models for the CPU, so `odin setup --yes` stops instead of downloading the wrong one.
 
 **Upgrading from v0.2:** Odin now ignores `[model]` and `[runtime] base_url` in `.odin/config.toml` (it warns until you delete them), and the first `odin start --exec` asks you to re-run `odin opencode generate`.
 

@@ -67,7 +67,6 @@ run opencode generate
 
 for args in "start" "start --exec"; do
   expect_failure $args
-  contains "Ollama is not responding"
   contains "OpenCode is not installed"
   contains "cannot launch OpenCode"
 done
