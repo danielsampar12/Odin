@@ -57,7 +57,7 @@ func ResolveProjectScaffold(cwd string) (ProjectScaffold, error) {
 		return ProjectScaffold{}, err
 	}
 	projectConfigPath := config.ProjectConfigPath(cwd)
-	project, err := config.Load(projectConfigPath)
+	project, err := config.LoadProject(cwd)
 	if err != nil {
 		return ProjectScaffold{}, err
 	}
@@ -92,11 +92,16 @@ func ResolveProjectScaffold(cwd string) (ProjectScaffold, error) {
 		OpenAICompatibleURL: ensureV1Endpoint(baseURL),
 		MemoryProvider:      firstSet(project.Memory.Provider, global.Memory.Provider, "none"), // memory is opt-in
 		MemoryHall:          firstSet(project.Memory.Hall, mempalaceplugin.DeriveHall(cwd)),
-		Model:               firstSet(global.Model.Default, models.DefaultAgentModel),
+		Model:               ConfiguredModel(global),
 		Companion:           companion.Key,
 		CompanionSource:     companionSource,
 		Warnings:            warnings,
 	}, nil
+}
+
+// ConfiguredModel is the model every project on this machine runs, given ~/.odin/config.toml.
+func ConfiguredModel(global config.File) string {
+	return firstSet(global.Model.Default, models.DefaultAgentModel)
 }
 
 func firstSet(values ...string) string {
@@ -267,7 +272,7 @@ func modelEntry(name string, numCtx int, sampling *models.Sampling) map[string]a
 	}
 	if sampling != nil && sampling.NoThinking {
 		entry["options"] = map[string]any{"reasoningEffort": "none"} // Ollama maps reasoning_effort "none" to think=false
-		// `opencode run --variant think` (or the TUI's variant key) turns thinking back on for harder problems.
+		// The TUI's variant key (ctrl+t) turns thinking back on for harder problems.
 		// OpenCode sends limit.output as max_tokens, too little for thinking; an unknown option goes into the request body.
 		entry["variants"] = map[string]any{"think": map[string]any{"reasoningEffort": "high", "max_tokens": numCtx / 4}}
 	}

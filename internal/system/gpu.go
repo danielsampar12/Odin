@@ -16,6 +16,7 @@ type GPUInfo struct {
 	Detected         bool // a discrete GPU (NVIDIA) with a known VRAM figure
 	AppleSilicon     bool // Apple Silicon GPU: Metal-accelerated, unified memory
 	VRAMGB           int
+	Problem          string // why nvidia-smi, although installed, gives no usable GPU
 	Summary          string
 }
 
@@ -42,30 +43,35 @@ func DetectGPU(ctx context.Context) GPUInfo {
 	}
 
 	output, err := RunCommand(ctx, "", "nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits")
+	return parseNvidiaSMI(info, output, err)
+}
+
+func parseNvidiaSMI(info GPUInfo, output string, err error) GPUInfo {
 	if err != nil {
-		info.Summary = "nvidia-smi installed, but GPU details are unavailable"
+		info.Problem, _, _ = strings.Cut(output, "\n")
+		if info.Problem == "" {
+			info.Problem = err.Error()
+		}
+		info.Summary = "NVIDIA GPU size unknown: " + info.Problem
 		return info
 	}
 
 	maxVRAMMB := 0
 	for _, line := range strings.Split(output, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-
-		value, err := strconv.Atoi(line)
-		if err != nil {
-			continue
-		}
-
-		if value > maxVRAMMB {
+		value, err := strconv.Atoi(strings.TrimSpace(line))
+		if err == nil && value > maxVRAMMB {
 			maxVRAMMB = value
 		}
 	}
 
+	// "[N/A]", or "[Not Supported]" on older drivers: a GPU without memory of its own, such as a DGX Spark.
+	if maxVRAMMB == 0 && strings.HasPrefix(output, "[N") {
+		info.Summary = "NVIDIA GPU detected; it reports no memory of its own, so models are sized from RAM"
+		return info
+	}
 	if maxVRAMMB == 0 {
-		info.Summary = "nvidia-smi installed, but no GPU details were returned"
+		info.Problem = "nvidia-smi reported no GPU memory"
+		info.Summary = "NVIDIA GPU size unknown: " + info.Problem
 		return info
 	}
 
@@ -73,6 +79,15 @@ func DetectGPU(ctx context.Context) GPUInfo {
 	info.VRAMGB = (maxVRAMMB + 1023) / 1024
 	info.Summary = fmt.Sprintf("NVIDIA GPU detected (%dGB VRAM)", info.VRAMGB)
 	return info
+}
+
+// Warning explains that models are sized for the CPU because nvidia-smi is not working, or is empty. Ollama
+// may still reach the GPU: seen with CUDA after a driver update without a reboot.
+func (g GPUInfo) Warning() string {
+	if g.Problem == "" {
+		return ""
+	}
+	return fmt.Sprintf("nvidia-smi is installed but not working (%s), so Odin cannot see the GPU and sizes models for the CPU. If this machine has an NVIDIA GPU, fix nvidia-smi (after a driver update, a reboot usually does it), then run `odin setup` again.", g.Problem)
 }
 
 func (g GPUInfo) CommandStatus() plugins.Status {

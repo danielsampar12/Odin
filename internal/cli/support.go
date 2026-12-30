@@ -11,12 +11,22 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/danielsampar12/odin/internal/config"
 	"github.com/danielsampar12/odin/internal/plugins"
 	"github.com/danielsampar12/odin/internal/system"
 )
 
 func workingDir() (string, error) {
 	return os.Getwd()
+}
+
+// projectDir is the working directory for commands that need a project.
+func projectDir() (string, error) {
+	cwd, err := workingDir()
+	if err == nil && config.IsHome(cwd) {
+		return "", errors.New("your home directory cannot be an Odin project, because ~/.odin holds the global config; run this inside a repository")
+	}
+	return cwd, err
 }
 
 func ensureDir(path string) (bool, error) {

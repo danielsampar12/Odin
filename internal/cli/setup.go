@@ -34,11 +34,22 @@ func newSetupCmd() *cobra.Command {
 
 			renderSetupPlan(out, plan)
 			fmt.Fprintln(out)
+			// Only a first setup chooses a model from the hardware; later ones keep the configured model.
+			warning, choosesModel := plan.Result.GPU.Warning(), !plan.Result.GlobalConfig.Exists
+			if warning != "" && choosesModel && assumeYes {
+				return fmt.Errorf("%s Setup stopped before choosing a model; to continue on the CPU, run `odin setup` without --yes and confirm", warning)
+			}
+			if warning != "" {
+				fmt.Fprintf(out, "Warning: %s\n", warning)
+				if choosesModel && !dryRun {
+					fmt.Fprintln(out, "Setup would save and download the CPU model above.")
+				}
+				fmt.Fprintln(out)
+			}
 			if dryRun {
 				fmt.Fprintln(out, "No changes were made.")
 				return nil
 			}
-
 			if !assumeYes {
 				proceed, err := confirmAction(cmd.InOrStdin(), out, "Proceed with setup? [y/N]: ")
 				if err != nil {
@@ -66,7 +77,7 @@ func newSetupCmd() *cobra.Command {
 
 			fmt.Fprintln(out)
 			renderSetupExecutionSummary(out, execution, plan)
-			if execution.HasCriticalFailure() {
+			if _, _, failed, _ := execution.Counts(); failed > 0 {
 				return errors.New("setup did not complete successfully")
 			}
 
@@ -133,8 +144,6 @@ func setupStepIndicator(status setupplan.StepStatus) string {
 		return "!"
 	case setupplan.StatusManual:
 		return "?"
-	case setupplan.StatusUnsupported:
-		return "x"
 	default:
 		return "-"
 	}
@@ -146,13 +155,11 @@ func setupExecutionLabel(step setupplan.Step) string {
 		return "already done"
 	case setupplan.StatusSkipped:
 		return "deferred"
-	case setupplan.StatusUnsupported:
-		return "unsupported for automatic setup currently"
 	}
 
 	switch {
 	case step.Automatic && step.RequiresConfirmation:
-		return "future automatic after confirmation"
+		return "automatic after confirmation"
 	case step.Automatic:
 		return "automatic"
 	case step.RequiresConfirmation:

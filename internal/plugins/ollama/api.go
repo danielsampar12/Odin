@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,10 +15,7 @@ import (
 
 const DefaultBaseURL = "http://localhost:11434"
 
-const (
-	probeTimeout = 2 * time.Second
-	pullTimeout  = 30 * time.Minute
-)
+const probeTimeout = 2 * time.Second
 
 type APIStatus struct {
 	BaseURL      string
@@ -46,6 +44,14 @@ type PullRequest struct {
 
 type PullResponse struct {
 	Status string `json:"status"`
+}
+
+type pullEvent struct {
+	Status    string `json:"status"`
+	Digest    string `json:"digest"`
+	Total     int64  `json:"total"`
+	Completed int64  `json:"completed"`
+	Error     string `json:"error"`
 }
 
 type listModelsResponse struct {
@@ -104,24 +110,26 @@ func ListModels(ctx context.Context, baseURL string) ([]Model, error) {
 	return payload.Models, nil
 }
 
-func PullModel(ctx context.Context, baseURL string, request PullRequest) (PullResponse, error) {
-	request.Stream = false
-
-	requestCtx, cancel := context.WithTimeout(ctx, pullTimeout)
-	defer cancel()
+// PullModel downloads a model and writes its progress to out, which may be nil. There is no overall time
+// limit, because a 24 GB model takes hours on a slow connection; Ollama resumes an interrupted pull.
+func PullModel(ctx context.Context, baseURL string, request PullRequest, out io.Writer) (PullResponse, error) {
+	request.Stream = true
+	if out == nil {
+		out = io.Discard
+	}
 
 	body, err := json.Marshal(request)
 	if err != nil {
 		return PullResponse{}, err
 	}
 
-	httpRequest, err := http.NewRequestWithContext(requestCtx, http.MethodPost, apiURL(baseURL, "/pull"), bytes.NewReader(body))
+	httpRequest, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL(baseURL, "/pull"), bytes.NewReader(body))
 	if err != nil {
 		return PullResponse{}, err
 	}
 	httpRequest.Header.Set("Content-Type", "application/json")
 
-	response, err := (&http.Client{Timeout: pullTimeout}).Do(httpRequest)
+	response, err := http.DefaultClient.Do(httpRequest)
 	if err != nil {
 		return PullResponse{}, err
 	}
@@ -131,12 +139,31 @@ func PullModel(ctx context.Context, baseURL string, request PullRequest) (PullRe
 		return PullResponse{}, decodeAPIError(response)
 	}
 
-	var payload PullResponse
-	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
-		return PullResponse{}, err
+	decoder := json.NewDecoder(response.Body)
+	digest, nextPercent := "", int64(0)
+	for {
+		var event pullEvent
+		if err := decoder.Decode(&event); err != nil {
+			return PullResponse{}, fmt.Errorf("the download stopped early (%w); run it again to resume", err)
+		}
+		if event.Error != "" {
+			return PullResponse{}, errors.New(event.Error)
+		}
+		if event.Status == "success" {
+			return PullResponse{Status: event.Status}, nil
+		}
+		if event.Total <= 0 {
+			continue
+		}
+		if event.Digest != digest {
+			digest, nextPercent = event.Digest, 0
+		}
+		// One line per 5% keeps logs readable; layers under 100 MB are not worth reporting.
+		if percent := event.Completed * 100 / event.Total; percent >= nextPercent && event.Total >= 100e6 {
+			fmt.Fprintf(out, "  %3d%% of %.1f GB\n", percent, float64(event.Total)/1e9)
+			nextPercent = percent - percent%5 + 5
+		}
 	}
-
-	return payload, nil
 }
 
 // ContextModelName names the derived model that runs base with a fixed context, e.g.

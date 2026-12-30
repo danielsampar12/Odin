@@ -17,7 +17,7 @@ func newInitCmd() *cobra.Command {
 		Use:   "init",
 		Short: "Scaffold Odin for the current project",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cwd, err := workingDir()
+			cwd, err := projectDir()
 			if err != nil {
 				return err
 			}
@@ -37,13 +37,13 @@ func newInitCmd() *cobra.Command {
 			}
 			projectName := filepath.Base(cwd)
 
-			projectDir := config.ProjectDir(cwd)
+			odinDir := config.ProjectDir(cwd)
 			projectGeneratedDir := config.ProjectGeneratedDir(cwd)
 			projectConfigPath := config.ProjectConfigPath(cwd)
 			projectRulesPath := config.ProjectRulesPath(cwd)
 			agentsPath := config.ProjectAgentsPath(cwd)
 
-			dirCreated, err := ensureDir(projectDir)
+			dirCreated, err := ensureDir(odinDir)
 			if err != nil {
 				return err
 			}
@@ -87,9 +87,9 @@ func newInitCmd() *cobra.Command {
 
 			fmt.Fprintln(out, "Project files:")
 			if dirCreated {
-				fmt.Fprintf(out, "- Created %s\n", displayPath(projectDir))
+				fmt.Fprintf(out, "- Created %s\n", displayPath(odinDir))
 			} else {
-				fmt.Fprintf(out, "- %s already exists\n", displayPath(projectDir))
+				fmt.Fprintf(out, "- %s already exists\n", displayPath(odinDir))
 			}
 			if generatedDirCreated {
 				fmt.Fprintf(out, "- Created %s\n", displayPath(projectGeneratedDir))

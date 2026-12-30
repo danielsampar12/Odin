@@ -9,9 +9,11 @@ import (
 	"time"
 
 	"github.com/danielsampar12/odin/internal/companions"
+	"github.com/danielsampar12/odin/internal/config"
 	"github.com/danielsampar12/odin/internal/doctor"
 	"github.com/danielsampar12/odin/internal/models"
 	ollamaplugin "github.com/danielsampar12/odin/internal/plugins/ollama"
+	opencodeplugin "github.com/danielsampar12/odin/internal/plugins/opencode"
 	"github.com/danielsampar12/odin/internal/system"
 )
 
@@ -19,11 +21,10 @@ type StepStatus string
 type StepID string
 
 const (
-	StatusDone        StepStatus = "done"
-	StatusNeeded      StepStatus = "needed"
-	StatusSkipped     StepStatus = "skipped"
-	StatusUnsupported StepStatus = "unsupported"
-	StatusManual      StepStatus = "manual"
+	StatusDone    StepStatus = "done"
+	StatusNeeded  StepStatus = "needed"
+	StatusSkipped StepStatus = "skipped"
+	StatusManual  StepStatus = "manual"
 )
 
 const (
@@ -75,9 +76,6 @@ type Environment struct {
 	Curl      system.CommandStatus
 	Systemctl system.CommandStatus
 	NPM       system.CommandStatus
-	Bun       system.CommandStatus
-	PNPM      system.CommandStatus
-	Yarn      system.CommandStatus
 	Brew      system.CommandStatus
 	Python3   system.CommandStatus
 	Pip       system.CommandStatus
@@ -92,6 +90,7 @@ type Plan struct {
 	Result                 doctor.Result
 	Environment            Environment
 	Recommendation         Recommendation
+	Model                  string // what `odin start` will run: an existing config wins over the recommendation
 	Steps                  []Step
 	OllamaInstallMethod    InstallMethod
 	OllamaStartupMethod    InstallMethod
@@ -105,18 +104,28 @@ func Build(ctx context.Context, cwd string) (Plan, error) {
 		return Plan{}, err
 	}
 
+	global, err := config.Load(config.GlobalConfigPath())
+	if err != nil {
+		return Plan{}, err
+	}
+
 	environment := detectEnvironment(ctx)
 	recommendation := buildRecommendation(result)
+	model := recommendation.Model
+	if result.GlobalConfig.Exists {
+		model = opencodeplugin.ConfiguredModel(global)
+	}
 	ollamaInstall := planOllamaInstall(result, environment)
 	ollamaStartup := planOllamaStartup(result, environment)
-	openCodeInstall := planOpenCodeInstall(result, environment)
+	openCodeInstall := planOpenCodeInstall(environment)
 	memPalaceInstall := planMemPalaceInstall(result, environment)
 
 	return Plan{
 		Result:                 result,
 		Environment:            environment,
 		Recommendation:         recommendation,
-		Steps:                  buildSteps(result, recommendation, ollamaInstall, ollamaStartup, openCodeInstall, memPalaceInstall),
+		Model:                  model,
+		Steps:                  buildSteps(result, recommendation, model, ollamaInstall, ollamaStartup, openCodeInstall, memPalaceInstall),
 		OllamaInstallMethod:    ollamaInstall,
 		OllamaStartupMethod:    ollamaStartup,
 		OpenCodeInstallMethod:  openCodeInstall,
@@ -150,9 +159,6 @@ func detectEnvironment(ctx context.Context) Environment {
 		Curl:      system.DetectCommand("curl"),
 		Systemctl: system.DetectCommand("systemctl"),
 		NPM:       system.DetectCommand("npm"),
-		Bun:       system.DetectCommand("bun"),
-		PNPM:      system.DetectCommand("pnpm"),
-		Yarn:      system.DetectCommand("yarn"),
 		Brew:      system.DetectCommand("brew"),
 		Python3:   system.DetectCommand("python3"),
 		Pip:       system.DetectCommand("pip"),
@@ -176,7 +182,7 @@ func pythonExternallyManaged(ctx context.Context) bool {
 	return err == nil && output == "True"
 }
 
-func buildSteps(result doctor.Result, recommendation Recommendation, ollamaInstall, ollamaStartup, openCodeInstall, memPalaceInstall InstallMethod) []Step {
+func buildSteps(result doctor.Result, recommendation Recommendation, model string, ollamaInstall, ollamaStartup, openCodeInstall, memPalaceInstall InstallMethod) []Step {
 	steps := []Step{
 		{
 			ID:        StepCheckSystem,
@@ -185,12 +191,12 @@ func buildSteps(result doctor.Result, recommendation Recommendation, ollamaInsta
 			Reason:    "Read-only machine diagnostics completed successfully.",
 			Automatic: true,
 		},
-		globalConfigStep(result, recommendation),
+		globalConfigStep(result, recommendation, model),
 		ollamaInstallStep(result, ollamaInstall),
 		ollamaStartupStep(result, ollamaStartup),
 		openCodeInstallStep(result, openCodeInstall),
 		memPalaceInstallStep(result, memPalaceInstall),
-		modelPlanStep(result, recommendation),
+		modelPlanStep(result, model),
 		{
 			ID:        StepShellIntegration,
 			Name:      "Shell integration",
@@ -214,13 +220,18 @@ func buildSteps(result doctor.Result, recommendation Recommendation, ollamaInsta
 	return steps
 }
 
-func globalConfigStep(result doctor.Result, recommendation Recommendation) Step {
+func globalConfigStep(result doctor.Result, recommendation Recommendation, model string) Step {
 	if result.GlobalConfig.Exists {
+		reason := "Global Odin config already exists."
+		// With nvidia-smi broken, the recommendation is for the CPU and says nothing about this machine's GPU.
+		if model != recommendation.Model && result.GPU.Problem == "" {
+			reason = fmt.Sprintf("Global Odin config already exists and keeps model %s. Odin recommends %s for this machine; to switch, set `default = %q` under [model] in ~/.odin/config.toml, then run `odin setup` again.", model, recommendation.Model, recommendation.Model)
+		}
 		return Step{
 			ID:        StepGlobalConfig,
 			Name:      "Create ~/.odin/config.toml",
 			Status:    StatusDone,
-			Reason:    "Global Odin config already exists.",
+			Reason:    reason,
 			Automatic: true,
 		}
 	}
@@ -249,9 +260,6 @@ func ollamaInstallStep(result doctor.Result, method InstallMethod) Step {
 	}
 
 	status := StatusManual
-	if result.OS.Name != "linux" {
-		status = StatusUnsupported
-	}
 	if method.Automatic {
 		status = StatusNeeded
 	}
@@ -281,14 +289,10 @@ func ollamaStartupStep(result doctor.Result, method InstallMethod) Step {
 	}
 
 	if !result.Tool("ollama").Installed {
-		status := StatusSkipped
-		if result.OS.Name != "linux" {
-			status = StatusUnsupported
-		}
 		return Step{
 			ID:        StepVerifyOllama,
 			Name:      "Start or verify Ollama service/API",
-			Status:    status,
+			Status:    StatusSkipped,
 			Reason:    "Install Ollama first, then verify that its local API is responding.",
 			Method:    method.Name,
 			Command:   method.Command,
@@ -298,9 +302,6 @@ func ollamaStartupStep(result doctor.Result, method InstallMethod) Step {
 	}
 
 	status := StatusManual
-	if result.OS.Name != "linux" {
-		status = StatusUnsupported
-	}
 	if method.Automatic {
 		status = StatusNeeded
 	}
@@ -321,24 +322,14 @@ func ollamaStartupStep(result doctor.Result, method InstallMethod) Step {
 func openCodeInstallStep(result doctor.Result, method InstallMethod) Step {
 	tool := result.Tool("opencode")
 	if tool.Installed {
-		if strings.HasPrefix(tool.Details, "version check failed:") {
+		if !opencodeplugin.Working(tool) {
 			return Step{
 				ID:                   StepInstallOpenCode,
 				Name:                 "Install OpenCode",
 				Status:               StatusManual,
-				Reason:               fmt.Sprintf("OpenCode was found at %s, but the CLI version check failed.", tool.Path),
-				Notes:                tool.Details,
+				Reason:               fmt.Sprintf("OpenCode at %s cannot be used: %s", tool.Path, tool.Details),
 				Automatic:            false,
 				RequiresConfirmation: true,
-			}
-		}
-		if tool.Details != "" {
-			return Step{
-				ID:        StepInstallOpenCode,
-				Name:      "Install OpenCode",
-				Status:    StatusDone,
-				Reason:    fmt.Sprintf("OpenCode is already installed at %s (%s).", tool.Path, tool.Details),
-				Automatic: false,
 			}
 		}
 
@@ -346,15 +337,12 @@ func openCodeInstallStep(result doctor.Result, method InstallMethod) Step {
 			ID:        StepInstallOpenCode,
 			Name:      "Install OpenCode",
 			Status:    StatusDone,
-			Reason:    fmt.Sprintf("OpenCode is already installed at %s.", tool.Path),
+			Reason:    fmt.Sprintf("OpenCode is already installed at %s (%s).", tool.Path, tool.Details),
 			Automatic: false,
 		}
 	}
 
 	status := StatusManual
-	if result.OS.Name != "linux" {
-		status = StatusUnsupported
-	}
 	if method.Automatic {
 		status = StatusNeeded
 	}
@@ -410,13 +398,13 @@ func memPalaceInstallStep(result doctor.Result, method InstallMethod) Step {
 	}
 }
 
-func modelPlanStep(result doctor.Result, recommendation Recommendation) Step {
-	if modelInstalled(result.Ollama.Models, recommendation.Model) {
+func modelPlanStep(result doctor.Result, model string) Step {
+	if modelInstalled(result.Ollama.Models, model) {
 		return Step{
 			ID:        StepPullModel,
-			Name:      "Pull recommended model",
+			Name:      "Pull model",
 			Status:    StatusDone,
-			Reason:    fmt.Sprintf("Recommended model %q is already installed in Ollama.", recommendation.Model),
+			Reason:    fmt.Sprintf("Model %q is already installed in Ollama.", model),
 			Automatic: false,
 		}
 	}
@@ -424,12 +412,11 @@ func modelPlanStep(result doctor.Result, recommendation Recommendation) Step {
 	if result.Ollama.APIAvailable {
 		return Step{
 			ID:                   StepPullModel,
-			Name:                 "Pull recommended model",
+			Name:                 "Pull model",
 			Status:               StatusNeeded,
-			Reason:               fmt.Sprintf("Recommended model %q is not installed locally.", recommendation.Model),
+			Reason:               fmt.Sprintf("Model %q is not installed locally.", model),
 			Method:               "Use Odin model pull flow",
-			Command:              fmt.Sprintf("odin model pull %s", recommendation.Model),
-			Notes:                "Dry-run leaves model downloads to the explicit model pull flow.",
+			Command:              fmt.Sprintf("odin model pull %s", model),
 			Automatic:            true,
 			RequiresConfirmation: true,
 		}
@@ -437,10 +424,10 @@ func modelPlanStep(result doctor.Result, recommendation Recommendation) Step {
 
 	return Step{
 		ID:        StepPullModel,
-		Name:      "Pull recommended model",
+		Name:      "Pull model",
 		Status:    StatusSkipped,
-		Reason:    fmt.Sprintf("Wait until Ollama is installed and its API is responding at %s, then pull %q.", recommendation.RuntimeBaseURL, recommendation.Model),
-		Command:   fmt.Sprintf("odin model pull %s", recommendation.Model),
+		Reason:    fmt.Sprintf("Wait until Ollama is installed and its API is responding at %s, then pull %q.", result.Ollama.BaseURL, model),
+		Command:   fmt.Sprintf("odin model pull %s", model),
 		Automatic: false,
 	}
 }
@@ -448,10 +435,8 @@ func modelPlanStep(result doctor.Result, recommendation Recommendation) Step {
 func planOllamaInstall(result doctor.Result, environment Environment) InstallMethod {
 	if result.OS.Name != "linux" {
 		return InstallMethod{
-			Name:      "Manual installation",
-			Command:   "See the official Ollama download page for your platform",
-			Notes:     "Automatic Odin setup is Linux-first for now.",
-			Automatic: false,
+			Name:    "Official download",
+			Command: "Download Ollama from https://ollama.com/download",
 		}
 	}
 
@@ -466,7 +451,7 @@ func planOllamaInstall(result doctor.Result, environment Environment) InstallMet
 
 	return InstallMethod{
 		Name:      "Manual Linux install",
-		Command:   "Install curl first, then run the official Ollama install script or follow the manual tarball instructions",
+		Command:   "Install curl, then run: curl -fsSL https://ollama.com/install.sh | sh",
 		Notes:     "Ollama's Linux docs assume curl for the install script.",
 		Automatic: false,
 	}
@@ -475,9 +460,8 @@ func planOllamaInstall(result doctor.Result, environment Environment) InstallMet
 func planOllamaStartup(result doctor.Result, environment Environment) InstallMethod {
 	if result.OS.Name != "linux" {
 		return InstallMethod{
-			Name:      "Manual startup",
-			Command:   "Start Ollama using the documented method for your platform",
-			Automatic: false,
+			Name:    "Manual startup",
+			Command: "Open the Ollama app, or run: ollama serve",
 		}
 	}
 
@@ -485,7 +469,7 @@ func planOllamaStartup(result doctor.Result, environment Environment) InstallMet
 		return InstallMethod{
 			Name:      "Recommended Linux systemd service",
 			Command:   "sudo systemctl start ollama",
-			Notes:     "Official Linux docs recommend enabling the ollama systemd service for startup.",
+			Notes:     "Without systemd, or if you installed Ollama without its service, run `ollama serve` in another terminal instead.",
 			Automatic: false,
 		}
 	}
@@ -500,68 +484,20 @@ func planOllamaStartup(result doctor.Result, environment Environment) InstallMet
 
 // planOpenCodeInstall only suggests a command: Odin never installs OpenCode itself, so the user stays in
 // control of what gets added to their machine.
-func planOpenCodeInstall(result doctor.Result, environment Environment) InstallMethod {
-	if result.OS.Name != "linux" {
-		return InstallMethod{
-			Name:      "Manual installation",
-			Command:   "See https://opencode.ai/docs/ for the current install methods for your platform",
-			Notes:     "Automatic Odin setup is Linux-first for now.",
-			Automatic: false,
-		}
+func planOpenCodeInstall(environment Environment) InstallMethod {
+	method := InstallMethod{
+		Name:    "npm global install",
+		Command: "npm install -g opencode-ai",
+		Notes:   "Odin needs OpenCode 1.x. The commands on opencode.ai now install 2.x.",
 	}
-
-	if environment.NPM.Installed {
-		return InstallMethod{
-			Name:      "Node.js npm global install",
-			Command:   "npm install -g opencode-ai",
-			Notes:     joinNonEmpty([]string{"Official OpenCode docs also support bun, pnpm, yarn, Homebrew, and an install script.", openCodeAlternatives(environment, "npm")}),
-			Automatic: false,
-		}
+	switch {
+	case environment.NPM.Installed:
+	case environment.Brew.Installed:
+		method.Name, method.Command = "Homebrew install", "brew install anomalyco/tap/opencode"
+	default:
+		method.Command = "Install Node.js, then run: " + method.Command
 	}
-	if environment.Bun.Installed {
-		return InstallMethod{
-			Name:      "Bun global install",
-			Command:   "bun install -g opencode-ai",
-			Notes:     joinNonEmpty([]string{"Official OpenCode docs also support npm, pnpm, yarn, Homebrew, and an install script.", openCodeAlternatives(environment, "bun")}),
-			Automatic: false,
-		}
-	}
-	if environment.PNPM.Installed {
-		return InstallMethod{
-			Name:      "pnpm global install",
-			Command:   "pnpm install -g opencode-ai",
-			Notes:     joinNonEmpty([]string{"Official OpenCode docs also support npm, bun, yarn, Homebrew, and an install script.", openCodeAlternatives(environment, "pnpm")}),
-			Automatic: false,
-		}
-	}
-	if environment.Yarn.Installed {
-		return InstallMethod{
-			Name:      "Yarn global install",
-			Command:   "yarn global add opencode-ai",
-			Notes:     joinNonEmpty([]string{"Official OpenCode docs also support npm, bun, pnpm, Homebrew, and an install script.", openCodeAlternatives(environment, "yarn")}),
-			Automatic: false,
-		}
-	}
-	if environment.Brew.Installed {
-		return InstallMethod{
-			Name:      "Homebrew install",
-			Command:   "brew install anomalyco/tap/opencode",
-			Notes:     "OpenCode docs recommend the anomalyco tap for the most up-to-date releases.",
-			Automatic: false,
-		}
-	}
-
-	fallback := InstallMethod{
-		Name:      "Manual installation",
-		Command:   "See https://opencode.ai/docs/ for the official install script or package manager methods",
-		Notes:     "Odin did not find npm, bun, pnpm, yarn, or Homebrew on this Linux machine.",
-		Automatic: false,
-	}
-	if environment.Curl.Installed {
-		fallback.Notes = "Official docs list an install script and multiple package manager methods. Odin is leaving the install script as a manual step for now."
-	}
-
-	return fallback
+	return method
 }
 
 func planMemPalaceInstall(result doctor.Result, environment Environment) InstallMethod {
@@ -578,7 +514,7 @@ func planMemPalaceInstall(result doctor.Result, environment Environment) Install
 		return InstallMethod{
 			Name:      "Manual installation",
 			Command:   "pip install mempalace",
-			Notes:     "MemPalace docs install from PyPI with pip. Automatic Odin setup is Linux-first for now.",
+			Notes:     "MemPalace docs install from PyPI with pip.",
 			Automatic: false,
 		}
 	}
@@ -610,31 +546,6 @@ func planMemPalaceInstall(result doctor.Result, environment Environment) Install
 		Notes:     strings.Join(notes, " "),
 		Automatic: false,
 	}
-}
-
-func openCodeAlternatives(environment Environment, preferred string) string {
-	options := []string{}
-	if preferred != "npm" && environment.NPM.Installed {
-		options = append(options, "npm install -g opencode-ai")
-	}
-	if preferred != "bun" && environment.Bun.Installed {
-		options = append(options, "bun install -g opencode-ai")
-	}
-	if preferred != "pnpm" && environment.PNPM.Installed {
-		options = append(options, "pnpm install -g opencode-ai")
-	}
-	if preferred != "yarn" && environment.Yarn.Installed {
-		options = append(options, "yarn global add opencode-ai")
-	}
-	if preferred != "brew" && environment.Brew.Installed {
-		options = append(options, "brew install anomalyco/tap/opencode")
-	}
-
-	if len(options) == 0 {
-		return ""
-	}
-
-	return "Available alternatives: " + strings.Join(options, "; ")
 }
 
 func recommendShellProvider(result doctor.Result) (string, bool) {
@@ -681,14 +592,4 @@ func modelInstalled(installed []ollamaplugin.Model, name string) bool {
 	}
 
 	return false
-}
-
-func joinNonEmpty(parts []string) string {
-	filtered := []string{}
-	for _, part := range parts {
-		if strings.TrimSpace(part) != "" {
-			filtered = append(filtered, part)
-		}
-	}
-	return strings.Join(filtered, " ")
 }

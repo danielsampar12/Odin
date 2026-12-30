@@ -37,7 +37,7 @@ func newOpenCodeStatusCmd() *cobra.Command {
 		Use:   "status",
 		Short: "Show OpenCode integration status for the current project",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cwd, err := workingDir()
+			cwd, err := projectDir()
 			if err != nil {
 				return err
 			}
@@ -103,7 +103,7 @@ func newOpenCodeGenerateCmd() *cobra.Command {
 		Use:   "generate",
 		Short: "Generate a project-local OpenCode config scaffold",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cwd, err := workingDir()
+			cwd, err := projectDir()
 			if err != nil {
 				return err
 			}
@@ -213,7 +213,7 @@ func printProvenance(out io.Writer, cwd string) {
 		found = []string{"none"}
 	}
 	fmt.Fprintf(out, "Instruction files: %s, plus any \"instructions\" listed above\n", strings.Join(found, ", "))
-	fmt.Fprintln(out, "Skipped at launch: CLAUDE.md files and skills in ~/.claude and ~/.agents (Odin sets OPENCODE_DISABLE_CLAUDE_CODE=1 and OPENCODE_DISABLE_EXTERNAL_SKILLS=1)")
+	fmt.Fprintln(out, "Skipped at launch: CLAUDE.md files, and skills in .claude and .agents, both in your home directory and in this project (Odin sets OPENCODE_DISABLE_CLAUDE_CODE=1 and OPENCODE_DISABLE_EXTERNAL_SKILLS=1). Put project rules in .odin/rules.md or AGENTS.md.")
 	fmt.Fprintln(out)
 }
 

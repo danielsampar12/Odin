@@ -124,7 +124,7 @@ func executeStep(ctx context.Context, cwd string, plan Plan, step Step, runner R
 		return StepResult{Step: step, Outcome: OutcomeCompleted, Message: step.Reason}, nil
 	case StatusSkipped:
 		return StepResult{Step: step, Outcome: OutcomeSkipped, Message: step.Reason}, nil
-	case StatusManual, StatusUnsupported:
+	case StatusManual:
 		return StepResult{Step: step, Outcome: OutcomeManual, Message: manualMessage(step)}, nil
 	}
 
@@ -276,26 +276,26 @@ func executeModelPullStep(ctx context.Context, plan Plan, step Step, stdout io.W
 	}
 
 	if stdout != nil {
-		fmt.Fprintf(stdout, "Pulling model %s with Ollama\n", plan.Recommendation.Model)
+		fmt.Fprintf(stdout, "Pulling model %s with Ollama\n", plan.Model)
 	}
 
 	response, err := ollamaplugin.PullModel(ctx, plan.Result.Ollama.BaseURL, ollamaplugin.PullRequest{
-		Model: plan.Recommendation.Model,
-	})
+		Model: plan.Model,
+	}, stdout)
 	if err != nil {
 		return StepResult{
 			Step:     step,
 			Outcome:  OutcomeFailed,
-			Message:  fmt.Sprintf("Model pull failed for %s.", plan.Recommendation.Model),
+			Message:  fmt.Sprintf("Model pull failed for %s.", plan.Model),
 			Executed: true,
 			Critical: false,
 			Err:      err,
 		}, nil
 	}
 
-	message := fmt.Sprintf("Pulled model %s.", plan.Recommendation.Model)
+	message := fmt.Sprintf("Pulled model %s.", plan.Model)
 	if response.Status != "" {
-		message = fmt.Sprintf("Pulled model %s (%s).", plan.Recommendation.Model, response.Status)
+		message = fmt.Sprintf("Pulled model %s (%s).", plan.Model, response.Status)
 	}
 
 	return StepResult{
