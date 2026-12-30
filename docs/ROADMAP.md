@@ -1,8 +1,8 @@
 # Odin v2 Roadmap
 
-Updated 2026-11-04.
+Updated 2026-12-30. Every stage that was not deferred is built; what is left before calling Odin finished is the milestone below, which needs people.
 
-**Next milestone (still open): Odin works for someone who isn't its creator.** Three people on fresh machines (at least one macOS and one Linux) reach a successful, tool-using OpenCode edit through `odin start --exec`, using only the README, within 45 minutes and without help.
+**Next milestone (still open): Odin works for someone who isn't its creator.** Three people on fresh machines (at least one macOS and one Linux) reach a successful, tool-using OpenCode edit through `odin start --exec`, using only the README, within 45 minutes and without help. [TESTING.md](TESTING.md) is the script for a tester.
 
 ## Done
 
@@ -26,7 +26,24 @@ Updated 2026-11-04.
 
 ## Stage 1: reliable foundation (done)
 
-Next: run the milestone with three testers.
+## First-run fixes (done, unreleased)
+
+Three AI testers in cloud sessions rehearsed the README on 2026-11-04. That cannot count for the milestone: there was no Mac, no GPU and no person. Their network blocked Ollama's servers, so two stopped before installing anything and one stopped at the model download. That one found seven problems, all fixed:
+
+- [x] `odin doctor` points to `odin setup --dry-run`, which prints the install commands; the README says to install Ollama and OpenCode first.
+- [x] The README has the checksum command and covers `~/.local/bin` missing from `PATH`.
+- [x] Odin mentions `ollama serve` for machines without a systemd service.
+- [x] `odin setup` no longer describes its real run as a dry run.
+- [x] The home directory is no longer mistaken for a project, whose config would be the global one.
+- [x] `odin model recommend` says that Odin sets the context, and hides a fallback equal to the recommendation.
+- [x] `odin start` lists every problem with its fix and exits non-zero, with or without `--exec`.
+
+Found while fixing those:
+
+- [x] When `nvidia-smi` fails (for example after a driver update without a reboot), Odin says so in `doctor`, `setup`, `start` and `model recommend`. `odin setup --yes` stops instead of downloading a CPU model onto a GPU machine.
+- [x] Model downloads show progress and have no time limit. They used to fail after 30 minutes, too short for a 24 GB model below about 107 Mbit/s.
+- [x] `odin setup` exits non-zero when the model download fails.
+- [x] CI also runs on macOS.
 
 ## Stage 2: repeatable project workflow (done)
 
@@ -59,12 +76,14 @@ The plan put Stage 3 after the three-tester milestone; the maintainer chose to b
 - An agent's own runaway `go test` can drain host RAM (seen once: 0.7 GiB free, 15 GiB of swap); OpenCode puts no memory limit on shell commands.
 - The benchmark's dev set barely separates configurations, and the shipped config was the best of several held-out results, so its score is optimistic: F2 and F7 both reran at 15/24, and F7's edge over F2 is speed, not score. F7's rounds ran on a newer kernel than the rest.
 - qwen3.6:35b-a3b solved every dev task on a 12 GB GPU but spilled to RAM and grew swap by 6 GiB next to a desktop on 32 GB. The CPU-only pick for 32 GB machines, qwen3.5:35b-a3b, is the same size and may swap the same way (unmeasured).
-- The GPU driver (595.99.02) crashed once during the benchmark (Xid 62) and needed a reboot; until then Ollama silently ran the model on CPU.
+- The GPU driver (595.99.02) crashed once during the benchmark (Xid 62) and needed a reboot; until then Ollama silently ran the model on CPU. Odin now warns when `nvidia-smi` fails, but not when Ollama falls back to the CPU for another reason; `ollama ps` shows it.
 - OpenCode 1.x only gets triage upstream now; check compatibility with OpenCode 2.x.
 - Model picks for 24 GB GPUs, Apple Silicon and CPU-only machines are unmeasured.
-- macOS is untested.
+- macOS: only the unit and smoke tests cover it; nobody has run the full flow there.
 
 ## Deferred
+
+The plan leaves these out until testers ask for them. Project continuity (memory) also waits for MemPalace to pass a check of its install path, MCP command and recall.
 
 - MemPalace / MCP memory integration beyond the current opt-in.
 - Shared team workflows and onboarding.

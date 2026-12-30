@@ -35,10 +35,19 @@ func newSetupCmd() *cobra.Command {
 			renderSetupPlan(out, plan)
 			fmt.Fprintln(out)
 			if dryRun {
+				if warning := plan.Result.GPU.Warning(); warning != "" {
+					fmt.Fprintf(out, "Warning: %s\n\n", warning)
+				}
 				fmt.Fprintln(out, "No changes were made.")
 				return nil
 			}
 
+			if warning := plan.Result.GPU.Warning(); warning != "" {
+				if assumeYes {
+					return fmt.Errorf("%s Setup stopped before choosing a model; to continue on the CPU, run `odin setup` without --yes and confirm", warning)
+				}
+				fmt.Fprintf(out, "Warning: %s\nSetup would save and download the CPU model above.\n\n", warning)
+			}
 			if !assumeYes {
 				proceed, err := confirmAction(cmd.InOrStdin(), out, "Proceed with setup? [y/N]: ")
 				if err != nil {
@@ -66,7 +75,7 @@ func newSetupCmd() *cobra.Command {
 
 			fmt.Fprintln(out)
 			renderSetupExecutionSummary(out, execution, plan)
-			if execution.HasCriticalFailure() {
+			if _, _, failed, _ := execution.Counts(); failed > 0 {
 				return errors.New("setup did not complete successfully")
 			}
 
@@ -152,7 +161,7 @@ func setupExecutionLabel(step setupplan.Step) string {
 
 	switch {
 	case step.Automatic && step.RequiresConfirmation:
-		return "future automatic after confirmation"
+		return "automatic after confirmation"
 	case step.Automatic:
 		return "automatic"
 	case step.RequiresConfirmation:

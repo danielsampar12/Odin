@@ -1,10 +1,13 @@
 package ollama
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -68,21 +71,31 @@ func TestPullModel(t *testing.T) {
 		if pullRequest.Model != "qwen2.5-coder:7b" {
 			t.Fatalf("model = %q, want qwen2.5-coder:7b", pullRequest.Model)
 		}
-		if pullRequest.Stream {
-			t.Fatalf("stream = true, want false")
+		if !pullRequest.Stream {
+			t.Fatalf("stream = false, want true")
 		}
 
-		writer.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(writer).Encode(PullResponse{Status: "success"})
+		fmt.Fprint(writer, `{"status":"pulling manifest"}
+{"status":"pulling a","digest":"a","total":6000000000,"completed":0}
+{"status":"pulling a","digest":"a","total":6000000000,"completed":60000000}
+{"status":"pulling a","digest":"a","total":6000000000,"completed":3000000000}
+{"status":"pulling a","digest":"a","total":6000000000,"completed":6000000000}
+{"status":"pulling b","digest":"b","total":500,"completed":500}
+{"status":"success"}
+`)
 	}))
 	defer server.Close()
 
-	response, err := PullModel(context.Background(), server.URL, PullRequest{Model: "qwen2.5-coder:7b"})
+	var out bytes.Buffer
+	response, err := PullModel(context.Background(), server.URL, PullRequest{Model: "qwen2.5-coder:7b"}, &out)
 	if err != nil {
 		t.Fatalf("PullModel error = %v", err)
 	}
 	if response.Status != "success" {
 		t.Fatalf("status = %q, want success", response.Status)
+	}
+	if want := "    0% of 6.0 GB\n   50% of 6.0 GB\n  100% of 6.0 GB\n"; out.String() != want {
+		t.Fatalf("progress = %q, want %q", out.String(), want)
 	}
 }
 
@@ -96,12 +109,28 @@ func TestPullModelError(t *testing.T) {
 	}))
 	defer server.Close()
 
-	_, err := PullModel(context.Background(), server.URL, PullRequest{Model: "missing-model"})
+	_, err := PullModel(context.Background(), server.URL, PullRequest{Model: "missing-model"}, nil)
 	if err == nil {
 		t.Fatal("expected error")
 	}
 	if err.Error() != "model not found" {
 		t.Fatalf("error = %q, want %q", err.Error(), "model not found")
+	}
+}
+
+func TestPullModelFailsMidStream(t *testing.T) {
+	for body, want := range map[string]string{
+		`{"status":"pulling manifest"}` + "\n" + `{"error":"no space left on device"}`: "no space left on device",
+		`{"status":"pulling a","digest":"a","total":6000000000,"completed":1}`:         "run it again to resume",
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+			fmt.Fprintln(writer, body)
+		}))
+		_, err := PullModel(context.Background(), server.URL, PullRequest{Model: "m"}, nil)
+		server.Close()
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("err = %v, want %q", err, want)
+		}
 	}
 }
 

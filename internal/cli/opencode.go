@@ -37,7 +37,7 @@ func newOpenCodeStatusCmd() *cobra.Command {
 		Use:   "status",
 		Short: "Show OpenCode integration status for the current project",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cwd, err := workingDir()
+			cwd, err := projectDir()
 			if err != nil {
 				return err
 			}
@@ -103,7 +103,7 @@ func newOpenCodeGenerateCmd() *cobra.Command {
 		Use:   "generate",
 		Short: "Generate a project-local OpenCode config scaffold",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cwd, err := workingDir()
+			cwd, err := projectDir()
 			if err != nil {
 				return err
 			}

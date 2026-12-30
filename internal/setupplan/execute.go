@@ -281,7 +281,7 @@ func executeModelPullStep(ctx context.Context, plan Plan, step Step, stdout io.W
 
 	response, err := ollamaplugin.PullModel(ctx, plan.Result.Ollama.BaseURL, ollamaplugin.PullRequest{
 		Model: plan.Recommendation.Model,
-	})
+	}, stdout)
 	if err != nil {
 		return StepResult{
 			Step:     step,

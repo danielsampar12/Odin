@@ -34,17 +34,20 @@ Odin sets up and launches a local AI coding stack for a repository. [Ollama](htt
 
 - **Linux.** Tested on Ubuntu with an NVIDIA GPU. macOS should work but is untested, and `odin setup` only automates steps on Linux.
 - **[Go](https://go.dev/dl/) 1.25 or newer**, only if you install with Go or build from source.
-- **[Ollama](https://ollama.com/download)** and **[OpenCode](https://opencode.ai/docs/)** 1.x (tested with 1.19.4). Odin shows the install commands but does not install either for you.
+- **[Ollama](https://ollama.com/download)** and **[OpenCode](https://opencode.ai/docs/)** 1.x (tested with 1.19.4). Install both before the Quickstart. Odin does not install them for you, but `odin setup --dry-run` prints the commands for your machine.
 - **Disk space for one model:** 3–24 GB depending on your hardware (see [Models](#models)).
 
 ## Install
 
-**Release binary** (Linux and macOS, amd64 and arm64): download `odin_<version>_<os>_<arch>.tar.gz` from [Releases](https://github.com/danielsampar12/Odin/releases), check it against `checksums.txt`, and put `odin` on your `PATH`:
+**Release binary** (Linux and macOS, amd64 and arm64): download `odin_<version>_<os>_<arch>.tar.gz` and `checksums.txt` from [Releases](https://github.com/danielsampar12/Odin/releases), check the download, and put `odin` on your `PATH`:
 
 ```bash
-tar -xzf odin_*_linux_amd64.tar.gz
+sha256sum -c --ignore-missing checksums.txt   # macOS: shasum -a 256 -c --ignore-missing checksums.txt
+tar -xzf odin_*_linux_amd64.tar.gz            # use the name of the file you downloaded
 mkdir -p ~/.local/bin && mv odin ~/.local/bin/
 ```
+
+The binaries are not notarized by Apple. If macOS blocks one you downloaded with a browser, run `xattr -d com.apple.quarantine ~/.local/bin/odin`.
 
 **With Go:**
 
@@ -72,6 +75,8 @@ Then check:
 odin version
 ```
 
+If the shell cannot find `odin` after you installed the release binary, add `export PATH="$HOME/.local/bin:$PATH"` to the same file.
+
 **Upgrade:** download the newer release, run the `go install …@latest` command again, or `git pull && go install ./cmd/odin` in your clone.
 
 > [!WARNING]
@@ -79,7 +84,7 @@ odin version
 
 ## Quickstart
 
-Once per machine:
+Once per machine, with Ollama running (`ollama serve`, if it does not already run as a service or app):
 
 ```bash
 odin doctor            # what Odin sees: OS, GPU, RAM, Ollama, OpenCode
@@ -109,7 +114,7 @@ odin start --exec                    # validate everything, then launch OpenCode
 | `odin init [--agents-md]` | Creates the project files; never overwrites existing ones |
 | `odin opencode generate [--force] [--with-memory]` | Writes the machine-local OpenCode config; refuses to replace a file Odin did not generate, or one edited by hand, unless `--force` |
 | `odin opencode status` | Shows whether the generated config is up to date, out of date or edited by hand, and where each OpenCode setting comes from |
-| `odin start [--exec]` | Validates the stack. With `--exec`, creates the context model if needed and launches OpenCode; exits non-zero if it cannot |
+| `odin start [--exec]` | Checks the stack, lists every problem with its fix, and exits non-zero if there is one. With `--exec`, also creates the context model if needed and launches OpenCode |
 | `odin companion list`, `odin companion show <name>` | Lists the companions and shows each one's OpenCode agent config and prompt |
 | `odin memory status`, `odin memory doctor` | Inspects the optional MemPalace integration |
 | `odin version` | Prints the version |
@@ -129,6 +134,8 @@ odin start --exec                    # validate everything, then launch OpenCode
 Odin does not edit your shell startup files, your `.gitignore`, your global OpenCode config, or Ollama's server settings. When it launches OpenCode, it sets `OPENCODE_DISABLE_CLAUDE_CODE=1` and `OPENCODE_DISABLE_EXTERNAL_SKILLS=1`, so your global `~/.claude/CLAUDE.md` and the skills in `~/.claude/skills` and `~/.agents/skills` do not leak into the project; skills in the project's `.opencode/skills/` still load.
 
 Put your own project-level OpenCode settings (permissions, extra instructions) in `opencode.json` at the repository root: OpenCode applies it after Odin's generated config. If it sets `model`, it overrides Odin's model, and `odin opencode status` warns about it.
+
+**If `odin doctor` says your NVIDIA GPU is unusable,** `nvidia-smi` is failing, often because a driver update needs a reboot. Fix that before `odin setup`: until then Odin can only size models for the CPU, so `odin setup --yes` stops instead of downloading the wrong one.
 
 **Upgrading from v0.2:** Odin now ignores `[model]` and `[runtime] base_url` in `.odin/config.toml` (it warns until you delete them), and the first `odin start --exec` asks you to re-run `odin opencode generate`.
 
@@ -175,6 +182,10 @@ In each project, delete `.odin/`, and `AGENTS.md` if Odin created it. `ollama li
 ## Odin v1
 
 The original shell setup, with companions, sessions and RAG through aichat, is documented in [legacy/README.md](legacy/README.md). `./setup.sh` still forwards to it.
+
+## Testing Odin
+
+Trying Odin on a fresh machine, especially a Mac? [docs/TESTING.md](docs/TESTING.md) has the steps and what to report.
 
 ## Roadmap
 

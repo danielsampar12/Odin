@@ -56,7 +56,7 @@ func Collect(ctx context.Context, cwd string) (Result, error) {
 		},
 		ProjectConfig: FileStatus{
 			Path:   projectConfigPath,
-			Exists: fileExists(projectConfigPath),
+			Exists: !config.IsHome(cwd) && fileExists(projectConfigPath),
 			Error:  projectConfigError,
 		},
 		OpenCodeGeneratedConfig: FileStatus{

@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 
+	"github.com/danielsampar12/odin/internal/config"
 	"github.com/danielsampar12/odin/internal/doctor"
 	"github.com/spf13/cobra"
 )
@@ -43,8 +44,12 @@ func newDoctorCmd() *cobra.Command {
 				fmt.Fprintf(out, "- Git root: %s\n", displayPath(result.GitRoot))
 			}
 			fmt.Fprintf(out, "- Global config: %s\n", configStatusLabel(result.GlobalConfig))
-			fmt.Fprintf(out, "- Project config: %s\n", configStatusLabel(result.ProjectConfig))
-			fmt.Fprintf(out, "- OpenCode generated config: %s\n", fileStatusLabel(result.OpenCodeGeneratedConfig.Path, result.OpenCodeGeneratedConfig.Exists))
+			if config.IsHome(cwd) {
+				fmt.Fprintln(out, "- Project config: none (this is your home directory; run Odin inside a repository)")
+			} else {
+				fmt.Fprintf(out, "- Project config: %s\n", configStatusLabel(result.ProjectConfig))
+				fmt.Fprintf(out, "- OpenCode generated config: %s\n", fileStatusLabel(result.OpenCodeGeneratedConfig.Path, result.OpenCodeGeneratedConfig.Exists))
+			}
 			fmt.Fprintln(out)
 			fmt.Fprintln(out, "Tooling")
 
@@ -73,6 +78,14 @@ func newDoctorCmd() *cobra.Command {
 			fmt.Fprintf(out, "- Ollama API: %s\n", ollamaAPIStatusLine(result.Ollama))
 			if result.Ollama.APIAvailable {
 				fmt.Fprintf(out, "- Ollama models: %s\n", summarizeModelNames(result.Ollama.Models, 5))
+			}
+			if !result.Tool("ollama").Installed && !result.Ollama.APIAvailable || !result.Tool("opencode").Installed {
+				fmt.Fprintln(out)
+				fmt.Fprintln(out, "Run `odin setup --dry-run` to see how to install what is missing.")
+			}
+			if warning := result.GPU.Warning(); warning != "" {
+				fmt.Fprintln(out)
+				fmt.Fprintf(out, "Warning: %s\n", warning)
 			}
 			if result.LegacyShellFunction != "" {
 				fmt.Fprintln(out)

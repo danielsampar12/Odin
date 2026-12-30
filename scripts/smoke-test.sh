@@ -9,7 +9,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 (cd "$repo" && go build -o "$work/bin/odin" ./cmd/odin)
 
-export HOME="$work/home" PATH="$work/bin:/usr/bin:/bin"
+export HOME="$work/home" PATH="$work/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 mkdir -p "$HOME"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -21,6 +21,8 @@ run version
 contains "odin v"
 run doctor
 contains "Odin doctor"
+contains "Run \`odin setup --dry-run\` to see how to install what is missing"
+(cd "$HOME" && ! odin init >/dev/null 2>&1) || fail "init should refuse the home directory"
 run setup --dry-run
 contains "No changes were made"
 [ ! -e "$HOME/.odin" ] || fail "setup --dry-run wrote $HOME/.odin"
@@ -43,10 +45,10 @@ for f in "${files[@]}"; do [ -f "$f" ] || fail "init did not create $f"; done
 [ ! -e AGENTS.md ] || fail "init created AGENTS.md without --agents-md"
 grep -q 'provider = "none"' .odin/config.toml || fail "memory should default to none"
 ! grep -q '^\[model\]' .odin/config.toml || fail "the project config should not hold the machine-specific model"
-before=$(cat "${files[@]}" | sha256sum)
+before=$(cat "${files[@]}" | cksum)
 run init
 contains "already exists"
-[ "$before" = "$(cat "${files[@]}" | sha256sum)" ] || fail "a second init changed project files"
+[ "$before" = "$(cat "${files[@]}" | cksum)" ] || fail "a second init changed project files"
 run init --agents-md
 [ -f AGENTS.md ] || fail "init --agents-md did not create AGENTS.md"
 
@@ -63,9 +65,14 @@ echo '.odin/generated/' > .gitignore
 run opencode generate
 ! grep -qF ".gitignore:" <<<"$out" || fail "generate still suggests a .gitignore line that is already there"
 
-expect_failure start --exec
-contains "cannot launch OpenCode"
-sed -i 's/"output": /"output": 1/' .odin/generated/opencode.jsonc
+for args in "start" "start --exec"; do
+  expect_failure $args
+  contains "Ollama is not responding"
+  contains "OpenCode is not installed"
+  contains "cannot launch OpenCode"
+done
+generated=.odin/generated/opencode.jsonc
+sed 's/"output": /"output": 1/' $generated > edited && mv edited $generated # BSD and GNU sed disagree on -i
 run opencode status
 contains "(edited by hand)"
 expect_failure opencode generate

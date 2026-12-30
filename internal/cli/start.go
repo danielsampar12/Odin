@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -21,9 +22,9 @@ func newStartCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "start",
-		Short: "Scaffold Odin stack startup for the current project",
+		Short: "Check the stack for the current project, and launch it with --exec",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cwd, err := workingDir()
+			cwd, err := projectDir()
 			if err != nil {
 				return err
 			}
@@ -62,47 +63,17 @@ func newStartCmd() *cobra.Command {
 			fmt.Fprintf(out, "- Context model: %s (num_ctx %d, %s)\n", contextModel, numCtx, contextModelLabel)
 			fmt.Fprintf(out, "- Planned launch command: %s\n", opencodeplugin.LaunchCommand(opencodeTool.Path))
 			fmt.Fprintln(out)
-			printStartSummary(out, cwd, scaffold, opencodeTool.Path)
+			printStartSummary(out, cwd, scaffold)
 			fmt.Fprintln(out)
 
 			if !result.GlobalConfig.Exists {
-				fmt.Fprintln(out, "Global config is missing. Run `odin setup` first.")
-			}
-			if !result.ProjectConfig.Exists {
-				fmt.Fprintln(out, "Project config is missing. Run `odin init` in this repository.")
-			}
-			if !result.Ollama.APIAvailable {
-				fmt.Fprintf(out, "Ollama API is not responding at %s.\n", result.Ollama.BaseURL)
-				fmt.Fprintln(out, "Start Ollama and try again.")
+				fmt.Fprintf(out, "Note: there is no ~/.odin/config.toml, so Odin uses its default model %s. Run `odin setup` to pick one for this machine.\n", scaffold.Model)
 			}
 			if scaffold.SupportsMemory() && !result.Tool("mempalace").Installed {
-				fmt.Fprintln(out, "MemPalace is configured as the memory provider but is not installed.")
+				fmt.Fprintln(out, "Note: MemPalace is configured as the memory provider but is not installed.")
 			}
-			if !opencodeTool.Installed {
-				fmt.Fprintln(out, "OpenCode is not installed. Install it before expecting Odin to launch the coding agent.")
-			} else if !opencodeplugin.Working(opencodeTool) {
-				fmt.Fprintf(out, "OpenCode was found at %s, but the binary did not pass a version check.\n", opencodeTool.Path)
-				if opencodeTool.Details != "" {
-					fmt.Fprintf(out, "Details: %s\n", opencodeTool.Details)
-				}
-			} else {
-				fmt.Fprintf(out, "OpenCode detected at %s.\n", opencodeTool.Path)
-			}
-			if !result.OpenCodeGeneratedConfig.Exists {
-				fmt.Fprintln(out, "Generated OpenCode config is missing. Run `odin opencode generate` first.")
-			}
-			if result.Ollama.APIAvailable && !ollamaModelInstalled(result.Ollama.Models, scaffold.Model) {
-				fmt.Fprintf(out, "Configured model %q is not installed locally. Pull it with `odin model pull %s`.\n", scaffold.Model, scaffold.Model)
-			}
-
-			if !execRequested {
-				fmt.Fprintln(out)
-				fmt.Fprintln(out, "Run `odin start --exec` to launch OpenCode with the Odin-generated project config.")
-				return nil
-			}
-
-			if !result.ProjectConfig.Exists || !result.OpenCodeGeneratedConfig.Exists || !result.Ollama.APIAvailable || !opencodeTool.Installed || !opencodeplugin.Working(opencodeTool) {
-				return fmt.Errorf("cannot launch OpenCode: fix the issues listed above")
+			if warning := result.GPU.Warning(); warning != "" {
+				fmt.Fprintf(out, "Warning: %s\n", warning)
 			}
 
 			memoryStatus, err := mempalaceplugin.ResolveProjectStatus(cwd)
@@ -114,17 +85,23 @@ func newStartCmd() *cobra.Command {
 				return err
 			}
 			providerModel := scaffold.ProviderModel(numCtx)
-			switch {
-			case state == opencodeplugin.ConfigEdited && opencodeplugin.GeneratedConfigUses(cwd, providerModel):
-				fmt.Fprintf(out, "Warning: %s was edited by hand; launching it as it is.\n", displayPath(scaffold.ConfigPath))
-			case state == opencodeplugin.ConfigEdited:
-				return fmt.Errorf("%s was edited by hand and no longer uses %s; fix it or re-run `odin opencode generate --force`", displayPath(scaffold.ConfigPath), providerModel)
-			case state != opencodeplugin.ConfigUpToDate:
-				return fmt.Errorf("cannot launch OpenCode: %s", configStateHint(state))
+			problems := startProblems(result, scaffold, state, opencodeplugin.GeneratedConfigUses(cwd, providerModel), providerModel)
+			if len(problems) > 0 {
+				fmt.Fprintln(out, "Problems to fix, in order:")
+				for _, problem := range problems {
+					fmt.Fprintf(out, "- %s\n", problem)
+				}
+				return errors.New("cannot launch OpenCode: fix the problems listed above")
 			}
-			if !ollamaModelInstalled(result.Ollama.Models, scaffold.Model) {
-				return fmt.Errorf("model %q is not installed; pull it with `odin model pull %s`", scaffold.Model, scaffold.Model)
+			if state == opencodeplugin.ConfigEdited {
+				fmt.Fprintf(out, "Warning: %s was edited by hand; Odin launches it as it is.\n", displayPath(scaffold.ConfigPath))
 			}
+
+			if !execRequested {
+				fmt.Fprintln(out, "Everything is ready. Run `odin start --exec` to launch OpenCode.")
+				return nil
+			}
+
 			// Recreated on every launch so its parameters follow the catalog; no weights are copied.
 			verb := "Updating"
 			if !ollamaModelInstalled(result.Ollama.Models, contextModel) {
@@ -154,19 +131,42 @@ func newStartCmd() *cobra.Command {
 	return cmd
 }
 
-func printStartSummary(writer io.Writer, cwd string, scaffold opencodeplugin.ProjectScaffold, binaryPath string) {
+// startProblems lists what stops OpenCode from launching, in the order to fix it. usesModel says whether
+// the generated config still points at providerModel, which decides if a hand-edited one can launch.
+func startProblems(result doctor.Result, scaffold opencodeplugin.ProjectScaffold, state opencodeplugin.ConfigState, usesModel bool, providerModel string) []string {
+	var problems []string
+	if !result.ProjectConfig.Exists {
+		problems = append(problems, "Project config is missing. Run `odin init` in this repository.")
+	}
+	if !result.Ollama.APIAvailable {
+		problems = append(problems, fmt.Sprintf("Ollama is not responding at %s. Start it with `ollama serve` or your service manager; `odin setup --dry-run` shows how to install it.", result.Ollama.BaseURL))
+	} else if !ollamaModelInstalled(result.Ollama.Models, scaffold.Model) {
+		problems = append(problems, fmt.Sprintf("Model %s is not installed. Run `odin model pull %s`.", scaffold.Model, scaffold.Model))
+	}
+	opencodeTool := result.Tool("opencode")
+	if !opencodeTool.Installed {
+		problems = append(problems, "OpenCode is not installed. `odin setup --dry-run` shows how to install it.")
+	} else if !opencodeplugin.Working(opencodeTool) {
+		problems = append(problems, fmt.Sprintf("OpenCode at %s does not run: %s", opencodeTool.Path, opencodeTool.Details))
+	}
+	switch {
+	case state == opencodeplugin.ConfigEdited && usesModel, state == opencodeplugin.ConfigUpToDate:
+	case state == opencodeplugin.ConfigEdited:
+		problems = append(problems, fmt.Sprintf("%s was edited by hand and no longer uses %s. Fix it, or run `odin opencode generate --force`.", displayPath(scaffold.ConfigPath), providerModel))
+	default:
+		problems = append(problems, configStateHint(state))
+	}
+	return problems
+}
+
+func printStartSummary(writer io.Writer, cwd string, scaffold opencodeplugin.ProjectScaffold) {
 	projectName := filepath.Base(cwd)
-	fmt.Fprintln(writer, "Starting Odin stack.")
-	fmt.Fprintln(writer)
 	fmt.Fprintf(writer, "Project: %s\n", projectName)
 	fmt.Fprintf(writer, "Companion: %s\n", companions.DisplayName(scaffold.Companion))
 	fmt.Fprintf(writer, "OpenCode agents: %s\n", agentSummary(scaffold.Companion))
 	fmt.Fprintf(writer, "Model: %s\n", scaffold.Model)
 	fmt.Fprintf(writer, "Runtime: %s\n", displayRuntimeName(scaffold.RuntimeProvider))
 	fmt.Fprintf(writer, "OpenCode config: %s\n", displayPath(scaffold.ConfigPath))
-	fmt.Fprintln(writer)
-	fmt.Fprintln(writer, "Launching:")
-	fmt.Fprintf(writer, "%s\n", opencodeplugin.LaunchCommand(binaryPath))
 }
 
 func samplingLabel(sampling *models.Sampling) string {

@@ -429,7 +429,6 @@ func modelPlanStep(result doctor.Result, recommendation Recommendation) Step {
 			Reason:               fmt.Sprintf("Recommended model %q is not installed locally.", recommendation.Model),
 			Method:               "Use Odin model pull flow",
 			Command:              fmt.Sprintf("odin model pull %s", recommendation.Model),
-			Notes:                "Dry-run leaves model downloads to the explicit model pull flow.",
 			Automatic:            true,
 			RequiresConfirmation: true,
 		}
@@ -485,7 +484,7 @@ func planOllamaStartup(result doctor.Result, environment Environment) InstallMet
 		return InstallMethod{
 			Name:      "Recommended Linux systemd service",
 			Command:   "sudo systemctl start ollama",
-			Notes:     "Official Linux docs recommend enabling the ollama systemd service for startup.",
+			Notes:     "Without systemd, or if you installed Ollama without its service, run `ollama serve` in another terminal instead.",
 			Automatic: false,
 		}
 	}

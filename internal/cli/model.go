@@ -104,13 +104,18 @@ func newModelRecommendCmd() *cobra.Command {
 			fmt.Fprintf(out, "Recommended coding model: %s\n", recommendation.Recommended)
 			fmt.Fprintf(out, "Context: %d tokens\n", recommendation.Context)
 			if useCase == string(models.UseCaseAgent) {
-				fmt.Fprintln(out, "  Set num_ctx to this: Ollama's default context is too small for OpenCode's prompt.")
+				fmt.Fprintln(out, "  `odin start --exec` sets this for you: Ollama's default context is too small for OpenCode's prompt.")
 			}
-			fmt.Fprintf(out, "Fallback model: %s\n", recommendation.Fallback)
+			if recommendation.Fallback != recommendation.Recommended {
+				fmt.Fprintf(out, "Fallback model: %s\n", recommendation.Fallback)
+			}
 			fmt.Fprintf(out, "Reason: %s\n", recommendation.Reason)
 			if recommendation.OptionalLarger != "" {
 				fmt.Fprintf(out, "Optional larger tier: %s\n", recommendation.OptionalLarger)
 				fmt.Fprintf(out, "  %s\n", recommendation.OptionalLargerReason)
+			}
+			if warning := result.GPU.Warning(); warning != "" {
+				fmt.Fprintf(out, "Warning: %s\n", warning)
 			}
 
 			return nil
@@ -169,11 +174,10 @@ func newModelPullCmd() *cobra.Command {
 			}
 
 			fmt.Fprintf(out, "Pulling %s from %s\n", modelName, apiStatus.BaseURL)
-			fmt.Fprintln(out, "This may take a while.")
 
 			response, err := ollamaplugin.PullModel(cmd.Context(), baseURL, ollamaplugin.PullRequest{
 				Model: modelName,
-			})
+			}, out)
 			if err != nil {
 				return fmt.Errorf("pull %s failed: %w", modelName, err)
 			}
