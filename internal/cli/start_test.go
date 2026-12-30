@@ -89,3 +89,31 @@ func TestProjectCommandsRefuseTheHomeDirectory(t *testing.T) {
 		t.Fatalf("a refused command wrote ~/.odin (stat err = %v)", err)
 	}
 }
+
+func TestHomeDirectoryIsNotReadAsAProject(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Chdir(home)
+	if err := os.MkdirAll(filepath.Join(home, ".odin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// What `odin setup` writes. Read as a project file, it used to draw advice to delete these lines.
+	global := "[runtime]\nbase_url = \"http://127.0.0.1:1\"\n[model]\ndefault = \"m\"\n[memory]\nprovider = \"mempalace\"\n"
+	if err := os.WriteFile(filepath.Join(home, ".odin", "config.toml"), []byte(global), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"companion", "list"}, {"memory", "status"}} {
+		var out strings.Builder
+		cmd := NewRootCmd()
+		cmd.SetArgs(args)
+		cmd.SetOut(&out)
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("odin %s: %v", strings.Join(args, " "), err)
+		}
+		for _, bad := range []string{"Delete that line", "Project provider: mempalace", "Project config: found"} {
+			if strings.Contains(out.String(), bad) {
+				t.Fatalf("odin %s in the home directory printed %q:\n%s", strings.Join(args, " "), bad, out.String())
+			}
+		}
+	}
+}

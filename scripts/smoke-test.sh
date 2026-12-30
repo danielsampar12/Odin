@@ -70,6 +70,21 @@ for args in "start" "start --exec"; do
   contains "OpenCode is not installed"
   contains "cannot launch OpenCode"
 done
+# OpenCode 2.x has the same command name but would not pick up Odin's config, so no command may accept it.
+printf '#!/bin/sh\necho 2.7.0\n' > "$work/bin/opencode" && chmod +x "$work/bin/opencode"
+for args in "doctor" "setup --dry-run"; do
+  run $args
+  contains '"2.7.0", but Odin needs OpenCode 1.x'
+done
+for args in "start" "start --exec"; do
+  expect_failure $args
+  contains '"2.7.0", but Odin needs OpenCode 1.x'
+done
+printf '#!/bin/sh\necho 1.19.4\n' > "$work/bin/opencode"
+run setup --dry-run
+contains "OpenCode is already installed"
+rm "$work/bin/opencode"
+
 generated=.odin/generated/opencode.jsonc
 sed 's/"output": /"output": 1/' $generated > edited && mv edited $generated # BSD and GNU sed disagree on -i
 run opencode status

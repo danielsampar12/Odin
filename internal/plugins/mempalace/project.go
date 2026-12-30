@@ -45,7 +45,7 @@ func ResolveProjectStatus(cwd string) (ProjectStatus, error) {
 	if err != nil {
 		return ProjectStatus{}, err
 	}
-	project, err := config.Load(projectConfigPath)
+	project, err := config.LoadProject(cwd)
 	if err != nil {
 		return ProjectStatus{}, err
 	}
@@ -81,7 +81,7 @@ func ResolveProjectStatus(cwd string) (ProjectStatus, error) {
 		ProjectProvider:         projectProvider,
 		ResolvedProvider:        resolvedProvider,
 		ProjectConfigPath:       projectConfigPath,
-		ProjectConfigExists:     fileExists(projectConfigPath),
+		ProjectConfigExists:     !config.IsHome(cwd) && fileExists(projectConfigPath),
 		Hall:                    hall,
 		HallDerived:             hallDerived,
 		PalaceConfigPath:        palaceConfigPath,

@@ -47,10 +47,6 @@ func DetectGPU(ctx context.Context) GPUInfo {
 }
 
 func parseNvidiaSMI(info GPUInfo, output string, err error) GPUInfo {
-	// The driver works but the machine has no NVIDIA GPU: a normal CPU-only machine.
-	if strings.HasPrefix(output, "No devices were found") {
-		return info
-	}
 	if err != nil {
 		info.Problem, _, _ = strings.Cut(output, "\n")
 		if info.Problem == "" {
@@ -68,6 +64,11 @@ func parseNvidiaSMI(info GPUInfo, output string, err error) GPUInfo {
 		}
 	}
 
+	// "[N/A]", or "[Not Supported]" on older drivers: a GPU without memory of its own, such as a DGX Spark.
+	if maxVRAMMB == 0 && strings.HasPrefix(output, "[N") {
+		info.Summary = "NVIDIA GPU detected; it reports no memory of its own, so models are sized from RAM"
+		return info
+	}
 	if maxVRAMMB == 0 {
 		info.Problem = "nvidia-smi reported no GPU memory"
 		info.Summary = "NVIDIA GPU size unknown: " + info.Problem
@@ -86,7 +87,7 @@ func (g GPUInfo) Warning() string {
 	if g.Problem == "" {
 		return ""
 	}
-	return fmt.Sprintf("nvidia-smi is installed but not working (%s), so Odin cannot see the GPU and sizes models for the CPU. If this machine has an NVIDIA GPU, fix nvidia-smi first; after a driver update, a reboot usually does it.", g.Problem)
+	return fmt.Sprintf("nvidia-smi is installed but not working (%s), so Odin cannot see the GPU and sizes models for the CPU. If this machine has an NVIDIA GPU, fix nvidia-smi (after a driver update, a reboot usually does it), then run `odin setup` again.", g.Problem)
 }
 
 func (g GPUInfo) CommandStatus() plugins.Status {

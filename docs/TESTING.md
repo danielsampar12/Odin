@@ -9,7 +9,7 @@ This is the script for the open milestone in [ROADMAP.md](ROADMAP.md): three peo
 3. In OpenCode, ask for one small change, for example: "Add a function that turns a title into a URL slug, with a test, and run the tests."
 4. Stop the timer when OpenCode has edited the files and the tests pass, or at 45 minutes.
 
-It passes if OpenCode changed files itself, the tests pass, and you needed nothing beyond the README.
+It passes if OpenCode changed files itself, the tests pass, you needed nothing beyond the README, and OpenCode showed a local model whose name ends in `-ctx16k`, `-ctx32k` or `-ctx64k`.
 
 ## Extra checks on macOS
 

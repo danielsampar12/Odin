@@ -88,6 +88,14 @@ func Load(path string) (File, error) {
 	return file, nil
 }
 
+// LoadProject reads the project config in dir. The home directory has none: the file there is the global config.
+func LoadProject(dir string) (File, error) {
+	if IsHome(dir) {
+		return File{}, nil
+	}
+	return Load(ProjectConfigPath(dir))
+}
+
 // ResolveGlobalRuntimeBaseURL returns the Ollama URL from the global config, or fallback when it is unset or unreadable.
 func ResolveGlobalRuntimeBaseURL(path, fallback string) string {
 	file, err := Load(path)

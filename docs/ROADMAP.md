@@ -17,7 +17,7 @@ Updated 2026-12-30. Every stage that was not deferred is built; what is left bef
 - Accurate README with install, upgrade, uninstall and a list of files Odin creates; v1 docs moved to `legacy/README.md`.
 - `odin opencode generate` exits non-zero when it refuses to overwrite a file.
 - First-run smoke test (`scripts/smoke-test.sh`): the full CLI flow in an empty HOME without Ollama or OpenCode.
-- CI (GitHub Actions): gofmt, `go vet`, `go test` and the smoke test on every push and pull request.
+- CI (GitHub Actions): gofmt, `go vet`, `go test` and the smoke test on pull requests and on pushes to `main`.
 - `v2` merged into `main` (PR #4); `main`'s v1 temperature fix is ported into `legacy/setup.sh`, and legacy is frozen.
 - Release workflow: pushing a `v*` tag builds Linux and macOS binaries (amd64, arm64) with checksums and publishes a GitHub release.
 - **v0.2.0 released** (2026-10-28): https://github.com/danielsampar12/Odin/releases/tag/v0.2.0
@@ -25,6 +25,8 @@ Updated 2026-12-30. Every stage that was not deferred is built; what is left bef
 - **v0.3.1 released** (2026-11-04): `go install` builds report the right version. https://github.com/danielsampar12/Odin/releases/tag/v0.3.1
 
 ## Stage 1: reliable foundation (done)
+
+Its items are in the list above.
 
 ## First-run fixes (done, unreleased)
 
@@ -34,16 +36,21 @@ Three AI testers in cloud sessions rehearsed the README on 2026-11-04. That cann
 - [x] The README has the checksum command and covers `~/.local/bin` missing from `PATH`.
 - [x] Odin mentions `ollama serve` for machines without a systemd service.
 - [x] `odin setup` no longer describes its real run as a dry run.
-- [x] The home directory is no longer mistaken for a project, whose config would be the global one.
+- [x] The home directory is no longer mistaken for a project, whose config would be the global one. `odin companion list` there used to advise deleting the model from the global config.
 - [x] `odin model recommend` says that Odin sets the context, and hides a fallback equal to the recommendation.
 - [x] `odin start` lists every problem with its fix and exits non-zero, with or without `--exec`.
 
 Found while fixing those:
 
-- [x] When `nvidia-smi` fails (for example after a driver update without a reboot), Odin says so in `doctor`, `setup`, `start` and `model recommend`. `odin setup --yes` stops instead of downloading a CPU model onto a GPU machine.
+- [x] When `nvidia-smi` fails (for example after a driver update without a reboot), Odin says so in `doctor`, `setup`, `start` and `model recommend`. A first `odin setup --yes` stops instead of downloading a CPU model onto a GPU machine.
 - [x] Model downloads show progress and have no time limit. They used to fail after 30 minutes, too short for a 24 GB model below about 107 Mbit/s.
 - [x] `odin setup` exits non-zero when the model download fails.
 - [x] CI also runs on macOS.
+- [x] **Odin accepts only OpenCode 1.x.** opencode.ai now installs 2.x under the same command name, and Odin used to call that ready. `doctor`, `setup` and `start` now stop on it, and the README and the setup plan give commands that install 1.x.
+- [x] No documented command starts OpenCode without Odin's environment. The README suggested plain `opencode run`, which skips Odin's config: a test sent the prompt to a hosted model.
+- [x] `odin setup` pulls the model the global config names, not the recommended one, and says how to switch when they differ. Before, re-running it after a GPU fix downloaded a model that `odin start` never used.
+- [x] A slow `opencode --version` (over 2 seconds) no longer blocks `odin start`; the limit is 10 seconds.
+- [x] The setup plan has install commands for macOS too, and every README block can be pasted into zsh.
 
 ## Stage 2: repeatable project workflow (done)
 
@@ -77,7 +84,7 @@ The plan put Stage 3 after the three-tester milestone; the maintainer chose to b
 - The benchmark's dev set barely separates configurations, and the shipped config was the best of several held-out results, so its score is optimistic: F2 and F7 both reran at 15/24, and F7's edge over F2 is speed, not score. F7's rounds ran on a newer kernel than the rest.
 - qwen3.6:35b-a3b solved every dev task on a 12 GB GPU but spilled to RAM and grew swap by 6 GiB next to a desktop on 32 GB. The CPU-only pick for 32 GB machines, qwen3.5:35b-a3b, is the same size and may swap the same way (unmeasured).
 - The GPU driver (595.99.02) crashed once during the benchmark (Xid 62) and needed a reboot; until then Ollama silently ran the model on CPU. Odin now warns when `nvidia-smi` fails, but cannot tell whether Ollama itself fell back to the CPU; `ollama ps` shows it.
-- OpenCode 1.x only gets triage upstream now; check compatibility with OpenCode 2.x.
+- **OpenCode 2.x is what upstream installs now, and Odin refuses it; 1.x only gets triage.** Supporting 2.x is the next thing to build. It runs sessions in a background service that looks for a relative `OPENCODE_CONFIG` in the home directory and, once running, ignores the variable (read in the 2.7.0 source, not run; [upstream issue](https://github.com/anomalyco/opencode/issues/70374)). Odin needs another way to hand over its config, and must prove that a session stays on the local model.
 - Model picks for 24 GB GPUs, Apple Silicon and CPU-only machines are unmeasured.
 - macOS: only the unit and smoke tests cover it; nobody has run the full flow there.
 

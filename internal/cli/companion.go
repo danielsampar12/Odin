@@ -45,7 +45,7 @@ func newCompanionListCmd() *cobra.Command {
 			}
 			fmt.Fprintln(out)
 			fmt.Fprintln(out, "* starts by default. Choose with [companion] default in .odin/config.toml (this project) or ~/.odin/config.toml, then run `odin opencode generate`.")
-			fmt.Fprintln(out, "In OpenCode, press Tab to switch companions, or run `opencode run --agent <name>`.")
+			fmt.Fprintln(out, "In OpenCode, press Tab to switch companions.")
 			return nil
 		},
 	}

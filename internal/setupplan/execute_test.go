@@ -3,11 +3,16 @@ package setupplan
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/danielsampar12/odin/internal/doctor"
+	ollamaplugin "github.com/danielsampar12/odin/internal/plugins/ollama"
 	"github.com/danielsampar12/odin/internal/system"
 )
 
@@ -69,6 +74,29 @@ func TestExecuteCreatesGlobalConfigAndLeavesManualSteps(t *testing.T) {
 	completed, skipped, failed, manual := result.Counts()
 	if completed != 1 || skipped != 0 || failed != 0 || manual != 1 {
 		t.Fatalf("counts = (%d,%d,%d,%d), want (1,0,0,1)", completed, skipped, failed, manual)
+	}
+}
+
+func TestExecutePullsTheModelStartWillUse(t *testing.T) {
+	var body string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		body = string(raw)
+		io.WriteString(w, `{"status":"success"}`)
+	}))
+	defer server.Close()
+
+	result, err := Execute(context.Background(), t.TempDir(), Plan{
+		Result:         doctor.Result{Ollama: ollamaplugin.APIStatus{BaseURL: server.URL, APIAvailable: true}},
+		Recommendation: Recommendation{Model: "recommended:27b"},
+		Model:          "configured:9b",
+		Steps:          []Step{{ID: StepPullModel, Status: StatusNeeded, Automatic: true}},
+	}, ExecuteOptions{})
+	if err != nil || result.Steps[0].Outcome != OutcomeCompleted {
+		t.Fatalf("result = %+v, err = %v", result, err)
+	}
+	if !strings.Contains(body, "configured:9b") {
+		t.Fatalf("pull request = %s, want the configured model", body)
 	}
 }
 

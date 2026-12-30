@@ -147,7 +147,7 @@ func startProblems(result doctor.Result, scaffold opencodeplugin.ProjectScaffold
 	if !opencodeTool.Installed {
 		problems = append(problems, "OpenCode is not installed. `odin setup --dry-run` shows how to install it.")
 	} else if !opencodeplugin.Working(opencodeTool) {
-		problems = append(problems, fmt.Sprintf("OpenCode at %s does not run: %s", opencodeTool.Path, opencodeTool.Details))
+		problems = append(problems, fmt.Sprintf("OpenCode at %s cannot be used: %s", opencodeTool.Path, opencodeTool.Details))
 	}
 	switch {
 	case state == opencodeplugin.ConfigEdited && usesModel, state == opencodeplugin.ConfigUpToDate:
